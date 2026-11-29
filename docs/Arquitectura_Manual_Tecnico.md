@@ -53,11 +53,11 @@ Django es el consumidor. Su base no comparte tablas con la API externa. La cola 
 
 Las validaciones de servicio se complementan con FK, checks, únicos y 22 triggers SQL para empresas/identidades. No basta con `Model.clean()` porque `update()` y `bulk_create()` pueden omitirlo. Los triggers bloquean también cambios directos de relaciones que trasladarían historial entre empresas.
 
-## Identidad y archivo de colmenas
+## Identidad y archivo de colmenas y sensores
 
 `Colmena.id` es permanente. `numero` es un número visible único dentro de una empresa; al archivar pasa a NULL y queda copiado en `numero_historico`. La creación bloquea la fila Empresa y asigna el menor positivo libre. Así dos altas concurrentes en MySQL/MariaDB se serializan por empresa; el índice único sirve de respaldo.
 
-Archivar cierra los monitoreos y asociaciones, encola detenciones y conserva lecturas/cosechas/alertas. Nunca se reinicia AUTO_INCREMENT, nunca se modifica la PK y no se renumeran colmenas vivas. Los ejemplos 1/2/3 reutilizados funcionan sin cruzar datos porque los enlaces y las lecturas usan PK y asociación, no solo el número visible.
+Archivar colmenas cierra monitoreos y asociaciones, encola detenciones y conserva lecturas/cosechas/alertas. Los sensores también se archivan en lugar de borrarse físicamente: se retiran del inventario activo, se detienen sus asociaciones y se conservan las mediciones y la trazabilidad. Nunca se reinicia AUTO_INCREMENT, nunca se modifica la PK y no se renumeran colmenas vivas. Los ejemplos 1/2/3 reutilizados funcionan sin cruzar datos porque los enlaces y las lecturas usan PK y asociación, no solo el número visible.
 
 ## Ingreso de mediciones y alertas
 
@@ -105,11 +105,11 @@ El pago pendiente no se interpreta como ingreso verificado. La cuenta empresaria
 
 ## Configuración y operación
 
-La instalación detallada está en `Ejecutar`. `DB_ENGINE=sqlite` sirve para explorar. El destino verificado es MariaDB usando el backend MySQL de Django; requisitos mínimos del paquete: MariaDB 10.5+ o MySQL 8.0.16+. MariaDB 10.4 de XAMPP no es compatible. El código no configura PostgreSQL en esta entrega.
+La instalación detallada está en `Ejecutar`. `DB_ENGINE=sqlite` sirve para explorar; `SQLITE_PATH` permite fijar una ruta absoluta dentro de un disco persistente. El archivo SQLite no debe estar en un directorio temporal del hosting. La API usa por defecto `sensor_api.sqlite3` junto al código y habilita WAL; en despliegue, fija `SENSOR_API_DATABASE_URL` a una ruta persistente. Los reinicios no recrean ni vacían los datos. Respaldar ambos archivos de base de datos antes de actualizar o migrar. El destino verificado es MariaDB usando el backend MySQL de Django; requisitos mínimos del paquete: MariaDB 10.5+ o MySQL 8.0.16+. MariaDB 10.4 de XAMPP no es compatible. El código no configura PostgreSQL en esta entrega.
 
 En desarrollo se usan dos procesos: `runserver` y, cuando exista proveedor configurado, `sincronizar_sensores --continuo --intervalo 60`. La tarea de vencimientos puede ejecutarse diariamente. En producción deben supervisarse con el servicio de procesos del sistema/hosting, y Django debe servirse por WSGI con HTTPS y estáticos recolectados. No se usa `runserver` como servidor público.
 
-`.env` conserva secretos locales y está excluido de Git. Hay configuración por empresa `SENSOR_API_URL_<id>`/`SENSOR_API_TOKEN_<id>`. Reiniciar procesos cuando cambie. El token no se guarda en las tablas ni en el contexto HTML.
+`.env` conserva secretos locales y está excluido de Git. La configuración por empresa `SENSOR_API_URL_<id>`/`SENSOR_API_TOKEN_<id>` sigue disponible para instalaciones heredadas. Para altas automáticas multiempresa, configurar en Django y FastAPI los mismos `SENSOR_API_PROVISIONING_KEY` y `SENSOR_API_TOKEN_SECRET`, además de `SENSOR_API_BASE_URL`. La API crea/activa cada empresa en su primera sincronización y deriva una credencial exclusiva por ID empresarial; los sensores quedan aislados por `company_id`, y los tokens no se guardan en las tablas ni en el contexto HTML. Reiniciar procesos cuando cambie la configuración.
 
 ## Mantenimiento y cambios de modelo
 

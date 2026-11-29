@@ -34,7 +34,7 @@ Abre CMD y escribe:
 cd /d C:\Proyectos\ApiTech_MK6
 dir
 py -0p
-py -3.13 -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\activate
 python --version
 python -m pip install --upgrade pip
@@ -46,7 +46,7 @@ notepad .env
 Si solo tienes Python 3.12, sustituye únicamente el comando de creación por:
 py -3.12 -m venv .venv
 
-Copia la clave generada en DJANGO_SECRET_KEY. Para uso local deja:
+Copia la clave generada en DJANGO_SECRET_KEY. El `.env.example` está preparado para el MySQL/MariaDB que utilizaba el ZIP (`apitech_mk6`, puerto `3307`): vuelve a escribir la contraseña de esa base antes de iniciar. No crees otra base ni cambies el puerto si ahí están tus datos. Para una demostración SQLite vacía, cambia `DB_ENGINE=sqlite`. Para uso local deja:
 DJANGO_DEBUG=True
 DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
 APP_TIME_ZONE=America/Bogota
@@ -208,44 +208,56 @@ contra el origen. Reiniciar migrar_mk5 sobre un destino poblado se rechaza.
 Para revertir, detén MK6 y conserva su respaldo; el MK5 original no se alteró.
 No mantengas los dos sistemas escribiendo simultáneamente sobre una misma BD.
 
-5. CONECTAR LA API DE KAREN CUANDO ESTÉ DISPONIBLE
+5. MONITOREO MANUAL CON LA API FASTAPI INCLUIDA
 
-Lee docs\Contrato_API_Karen.md. La API no viene publicada ni con credenciales
-inventadas. El sistema abre normalmente aunque aún no exista dicha API.
+La API incluida genera datos SIMULADOS para sensores de demostración.
+La asociación sensor-colmena NO inicia lecturas: el usuario debe pulsar
+“Iniciar monitoreo”. Para que el flujo llegue a funcionar se necesitan TRES
+procesos abiertos: Django, FastAPI y el sincronizador.
 
-Identifica la PK interna de cada empresa:
-python manage.py shell -c "from apps.empresas.models import Empresa; print(list(Empresa.objects.values('id','nit','nombre_empresa')))"
+En el .env de la raíz configura (no reemplaces tus otros valores):
+SENSOR_API_BASE_URL=http://127.0.0.1:8080
+SENSOR_API_ALLOW_LOCAL=True
+SENSOR_API_GENERATOR_INTERVAL=5
+SENSOR_API_PROVISIONING_KEY=SECRETO_ALEATORIO_LARGO_1
+SENSOR_API_TOKEN_SECRET=SECRETO_ALEATORIO_LARGO_2
+SENSOR_API_DATABASE_URL=sqlite:///./sensor_api.sqlite3
 
-Ejemplo para la empresa interna 1, en .env:
-SENSOR_API_URL_1=https://dominio-real-de-karen/v1
-SENSOR_API_TOKEN_1=TOKEN_REAL_DE_ESA_EMPRESA
+Los dos secretos deben ser diferentes, largos y estar disponibles para Django
+y FastAPI. Instala las dependencias API una sola vez:
+python -m pip install -r requirements-api.txt
 
-Para empresa 2 usa SENSOR_API_URL_2 y SENSOR_API_TOKEN_2 con su token propio.
-La API debe validar que el token pertenece a la empresa y todas las referencias.
-Los números visibles de colmena NO se usan como hive_id externo.
-Reinicia Django y cualquier proceso de sincronización después de cambiar .env.
-
-Entra como Admin_Cliente:
-1) Sensores -> Nuevo sensor.
-2) Asocia el sensor a una colmena propia Estable.
-3) Pulsa Iniciar monitoreo.
-4) Conectar API externa -> Habilitar conexión -> Sincronizar ahora.
-5) Revisa confirmación y lecturas en la colmena concreta y en Reportes.
-
-Para sincronizar continuamente, abre una SEGUNDA CMD:
+VENTANA 1 — Django:
 cd /d C:\Proyectos\ApiTech_MK6
 .venv\Scripts\activate
-python manage.py sincronizar_sensores --continuo --intervalo 60
+python manage.py runserver
 
-Deja la primera ventana con runserver y esta segunda con el sincronizador.
-Ctrl+C detiene cada proceso. El navegador refresca consultas cada 30 segundos;
-el comando consulta la API cada 60 segundos en este ejemplo. Ninguno genera
-datos artificiales en Django. Karen debe tener su propio generador externo.
+VENTANA 2 — FastAPI:
+cd /d C:\Proyectos\ApiTech_MK6
+.venv\Scripts\activate
+python -m uvicorn sensor_api.app:app --host 127.0.0.1 --port 8080
 
-Si Karen desarrolla en localhost y conoce el contrato, puedes usar HTTP local
-solo con SENSOR_API_ALLOW_LOCAL=True y una URL http://127.0.0.1:PUERTO/v1.
-Esto no habilita HTTP para direcciones remotas. En entrega remota utiliza HTTPS.
-Si falla la conexión, conserva datos y órdenes pendientes; no borres cursores.
+VENTANA 3 — sincronizador:
+cd /d C:\Proyectos\ApiTech_MK6
+Iniciar_Monitoreo.bat
+
+También puedes activar el entorno y ejecutar manualmente:
+python manage.py sincronizar_sensores --continuo --intervalo 10
+
+En la web, entra primero a “Conectar API externa” y pulsa “Habilitar conexión”
+para la empresa. Después registra el sensor, asócialo a una colmena propia en
+estado Estable y pulsa “Iniciar monitoreo” en Sensores. El sincronizador envía
+la orden a FastAPI; el generador espera 5 segundos entre ciclos y el
+sincronizador consulta cada 10 segundos. La primera lectura puede tardar unos
+segundos. Usa “Detener monitoreo” para detener nuevas lecturas.
+
+Si FastAPI se reinicia, borra las activaciones temporales por seguridad; vuelve
+a pulsar “Iniciar monitoreo” desde la interfaz. No cierres las ventanas mientras
+pruebas. Este modo genera datos SIMULADOS, no lecturas de hardware físico. Para
+sensores físicos se necesita conectar el dispositivo o proveedor real.
+
+Para una API externa remota usa HTTPS y sus credenciales propias. No compartas
+tokens entre empresas ni elimines los cursores de sincronización.
 
 6. EJECUTAR OTRA VEZ UN PROYECTO YA INSTALADO
 
@@ -345,3 +357,39 @@ configura un servidor WSGI, HTTPS, estáticos (collectstatic), hosts concretos,
 DJANGO_DEBUG=False, clave propia, permisos mínimos de BD, procesos supervisados
 y respaldos periódicos. Ejecuta check --deploy y revisa sus resultados.
 Este ZIP no configura un proveedor de hosting ni procesa cobros bancarios reales.
+
+
+6. MONITOREO MANUAL DE SENSORES (TRES VENTANAS)
+
+La asociación de un sensor con una colmena NO inicia lecturas. El botón
+“Iniciar monitoreo” crea una orden en Django; el sincronizador debe enviarla
+a FastAPI y luego traer las lecturas. Mantén estos tres procesos abiertos:
+
+VENTANA 1 — Django (desde la raíz del proyecto):
+  .venv\Scripts\activate
+  python manage.py runserver
+
+VENTANA 2 — API de sensores:
+  .venv\Scripts\activate
+  python -m uvicorn sensor_api.app:app --host 127.0.0.1 --port 8080
+
+VENTANA 3 — sincronizador (también desde la raíz):
+  Iniciar_Monitoreo.bat
+  O manualmente: python manage.py sincronizar_sensores --continuo --intervalo 10
+
+Antes de iniciar, confirma en .env: SENSOR_API_BASE_URL=http://127.0.0.1:8080,
+SENSOR_API_ALLOW_LOCAL=True, SENSOR_API_GENERATOR_INTERVAL=5,
+SENSOR_API_PROVISIONING_KEY y SENSOR_API_TOKEN_SECRET. Los dos secretos
+deben ser distintos, largos y los mismos para Django y FastAPI. La variable
+SENSOR_API_DATABASE_URL puede ser sqlite:///./sensor_api.sqlite3.
+
+En la web entra a “Conectar API externa” y pulsa “Habilitar conexión” para
+la empresa. Luego registra el sensor, asócialo a una colmena y pulsa
+“Iniciar monitoreo” desde Sensores. La primera lectura aparece después del
+intervalo del generador y del siguiente ciclo de sincronización. Para detener,
+pulsa “Detener monitoreo”. No cierres la ventana 3 mientras esperas lecturas.
+
+Si FastAPI se reinicia, las activaciones en memoria se limpian por seguridad:
+usa de nuevo “Iniciar monitoreo”. Este paquete genera datos SIMULADOS; para
+lecturas físicas se requiere conectar el hardware/proveedor real y configurar
+su integración.

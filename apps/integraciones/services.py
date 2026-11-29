@@ -1,6 +1,6 @@
 """Cliente del contrato MK6 v1. No genera mediciones; solo consume el servicio de Karen."""
 
-import os, time, uuid
+import os, time, uuid, hmac, hashlib
 from urllib.parse import urlsplit, quote
 import requests
 from django.conf import settings
@@ -23,10 +23,47 @@ def configuracion(empresa_id):
     url = os.environ.get(
         f"SENSOR_API_URL_{empresa_id}", settings.SENSOR_API_BASE_URL
     ).rstrip("/")
-    token = os.environ.get(f"SENSOR_API_TOKEN_{empresa_id}", settings.SENSOR_API_TOKEN)
+    token = os.environ.get(f"SENSOR_API_TOKEN_{empresa_id}", "")
     parts = urlsplit(url)
-    if not url or not token:
-        raise APIError("La conexión externa aún no está configurada.")
+    if not url:
+        raise APIError("La URL del servicio externo aún no está configurada.")
+    # Credencial derivada por empresa: no requiere editar .env al crear cada cliente.
+    provisioning_key = settings.SENSOR_API_PROVISIONING_KEY
+    token_secret = settings.SENSOR_API_TOKEN_SECRET
+    if not token and provisioning_key and token_secret:
+        token = hmac.new(
+            token_secret.encode("utf-8"),
+            f"apitech-company:{empresa_id}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise APIError("URL de API no válida.")
+        if parts.scheme != "https" and not (
+            settings.SENSOR_API_ALLOW_LOCAL and parts.scheme == "http"
+            and parts.hostname in ("localhost", "127.0.0.1")
+        ):
+            raise APIError("La conexión requiere HTTPS.")
+        try:
+            response = requests.post(
+                f"{url}/admin/companies/{quote(str(empresa_id), safe='')}",
+                headers={"X-Provisioning-Key": provisioning_key, "Accept": "application/json"},
+                timeout=settings.SENSOR_API_TIMEOUT, allow_redirects=False,
+            )
+            if response.status_code not in (200, 201):
+                raise APIError(f"No fue posible habilitar la empresa en la API (HTTP {response.status_code}).")
+            body = response.json()
+            if not isinstance(body, dict) or str(body.get("company_id")) != str(empresa_id):
+                raise APIError("La API devolvió una empresa diferente a la solicitada.")
+        except (requests.Timeout, requests.ConnectionError):
+            raise APIError("No fue posible conectar con el servicio para registrar la empresa.")
+        except (ValueError, requests.RequestException):
+            raise APIError("Respuesta inválida al registrar la empresa en la API.")
+    if not token:
+        # Compatibilidad con instalaciones antiguas que usan una única credencial
+        # de proveedor; el modo multiempresa automático tiene prioridad.
+        token = settings.SENSOR_API_TOKEN
+    if not token:
+        raise APIError("La conexión externa aún no está configurada. Define SENSOR_API_PROVISIONING_KEY y SENSOR_API_TOKEN_SECRET.")
     if parts.username or parts.password or parts.query or parts.fragment:
         raise APIError("URL de API no válida.")
     if parts.scheme != "https" and not (

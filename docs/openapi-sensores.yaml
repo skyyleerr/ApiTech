@@ -4,10 +4,28 @@ info:
   version: 1.0.0
   description: Servicio externo de sensores artificiales ApiTech MK6 v1.
 servers:
-  - url: https://sensores.example/v1
+  - url: https://sensores.example
 security:
   - bearerAuth: []
 paths:
+  /admin/companies/{company_id}:
+    post:
+      summary: Crear o reactivar una empresa con credencial exclusiva
+      security: []
+      parameters:
+        - name: company_id
+          in: path
+          required: true
+          schema: {type: string, maxLength: 100}
+        - name: X-Provisioning-Key
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Empresa ya registrada y credencial sincronizada}
+        '201': {description: Empresa creada}
+        '401': {description: Clave de provisionamiento inválida}
+        '503': {description: Provisionamiento no configurado}
   /sensors:
     post:
       summary: Registrar sensor inactivo

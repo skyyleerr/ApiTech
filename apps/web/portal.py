@@ -37,7 +37,7 @@ from apps.suscripciones.models import Plan, Pago, Suscripcion
 from apps.suscripciones.services import registrar_pago
 from apps.auditoria.models import Auditoria, registrar
 from apps.integraciones.models import ConexionAPI
-from apps.integraciones.services import encolar, sincronizar, configuracion, APIError
+from apps.integraciones.services import encolar, enviar_comandos, sincronizar, configuracion, APIError
 from apps.importaciones.models import LoteImportacion
 from apps.importaciones import services as imports
 from .forms import (
@@ -99,7 +99,7 @@ def dashboard(request):
             "colmenas": cols[:10],
             "resumen": resumen(e),
             "total_colmenas": cols.count(),
-            "total_sensores": e.sensores.count(),
+            "total_sensores": e.sensores.filter(archivado=False).count(),
             "max_colmenas": maxc,
             "max_sensores": maxs,
             "alertas_activas": e.alertas.filter(estado=Alerta.ACTIVA).count(),
@@ -157,15 +157,20 @@ def detalle(request, pk):
     qs = lecturas_filtradas(
         request, lecturas(request.user.empresa).filter(asociacion__colmena=c)
     )
+    asociaciones = list(
+        c.asociaciones.select_related("sensor").order_by("-activo", "-pk")
+    )
+    for asociacion in asociaciones:
+        asociacion.monitoreo_activo = asociacion.monitoreos.filter(estado="activo").exists()
+    monitoreo_activo = any(a.monitoreo_activo for a in asociaciones)
     return render(
         request,
         "app/colmena_detalle.html",
         {
             "colmena": c,
             "page": pagina(request, qs.order_by("-fecha", "-pk")),
-            "asociaciones": c.asociaciones.select_related("sensor").order_by(
-                "-activo", "-pk"
-            ),
+            "asociaciones": asociaciones,
+            "monitoreo_activo": monitoreo_activo,
             "resumen": resumen(c.empresa, c),
             "estadisticas": estadisticas(qs),
             "chart_url": reverse("telemetria_colmena", args=[c.pk]),
@@ -227,7 +232,7 @@ def telemetria(request, pk=None):
 
 @requiere_permiso(P.SENSORES_VER)
 def sensores(request):
-    qs = Sensor.objects.filter(empresa=request.user.empresa).order_by("codigo")
+    qs = Sensor.objects.filter(empresa=request.user.empresa, archivado=False).order_by("codigo")
     if request.GET.get("q"):
         qs = qs.filter(codigo__icontains=request.GET["q"])
     if request.GET.get("tipo"):
@@ -247,9 +252,10 @@ def sensores(request):
 
 @requiere_permiso(P.SENSORES_GESTIONAR)
 def sensor_form(request, pk=None):
-    obj = get_object_or_404(Sensor, pk=pk, empresa=request.user.empresa) if pk else None
+    obj = get_object_or_404(Sensor, pk=pk, empresa=request.user.empresa, archivado=False) if pk else None
     form = SensorForm(request.POST or None, instance=obj)
-    if obj:
+    if obj and obj.id_externo:
+        # La identidad de un sensor ya registrado en la API es inmutable.
         form.fields["tipo"].disabled = True
         form.fields["codigo"].disabled = True
     if request.method == "POST" and form.is_valid():
@@ -274,7 +280,7 @@ def sensor_form(request, pk=None):
 @require_POST
 @requiere_permiso(P.SENSORES_GESTIONAR)
 def sensor_accion(request, pk):
-    s = get_object_or_404(Sensor, pk=pk, empresa=request.user.empresa)
+    s = get_object_or_404(Sensor, pk=pk, empresa=request.user.empresa, archivado=False)
     try:
         with transaction.atomic():
             accion = request.POST.get("accion")
@@ -304,10 +310,47 @@ def sensor_accion(request, pk):
                 apiario.cambiar_estado_sensor(request.user, s, nuevo)
             else:
                 raise ReglaNegocioError("Acción desconocida.")
-        messages.success(
+        # Las órdenes se transmiten después del commit local: nunca se mantiene
+        # una transacción SQL abierta mientras se espera a la API externa.
+        if accion in ("activar", "detener", "desasociar", "estado"):
+            conexion_activa = ConexionAPI.objects.filter(
+                empresa=request.user.empresa, habilitada=True
+            ).exists()
+            if conexion_activa:
+                enviar_comandos(request.user.empresa)
+            else:
+                raise APIError(
+                    "El cambio local quedó guardado, pero la conexión de sensores está deshabilitada. Habilítala para enviar la orden."
+                )
+        messages.success(request, "Cambio guardado y orden enviada a la API de sensores.")
+    except APIError as e:
+        messages.warning(
             request,
-            "Cambio registrado. Las órdenes externas se enviarán al sincronizar la API.",
+            f"El cambio local quedó guardado, pero la API no confirmó la orden: {e} La orden permanece pendiente y se reintentará automáticamente.",
         )
+    except (ReglaNegocioError, ValueError) as e:
+        messages.error(request, str(e))
+    return redirect("sensores")
+
+
+@require_POST
+@requiere_permiso(P.SENSORES_GESTIONAR)
+def sensor_archivar(request, pk):
+    """Retira el sensor del inventario activo sin borrar mediciones ni asociaciones."""
+    s = get_object_or_404(Sensor, pk=pk, empresa=request.user.empresa, archivado=False)
+    try:
+        with transaction.atomic():
+            for asociacion in s.asociaciones.filter(activo=True).select_related("colmena"):
+                for monitoreo in asociacion.monitoreos.filter(estado="activo"):
+                    apiario.desactivar_monitoreo(request.user, monitoreo)
+                encolar(s, "DEACTIVATE", asociacion)
+                apiario.desasociar_sensor(request.user, asociacion)
+            s.estado = Sensor.INACTIVO
+            s.archivado = True
+            s.fecha_desactivacion = timezone.now()
+            s.save(update_fields=["estado", "archivado", "fecha_desactivacion", "fecha_actualizacion"])
+            registrar("SENSOR_ARCHIVADO", "sensores", s, usuario=request.user)
+        messages.success(request, "Sensor eliminado del inventario activo. Su historial se conserva.")
     except (ReglaNegocioError, ValueError) as e:
         messages.error(request, str(e))
     return redirect("sensores")

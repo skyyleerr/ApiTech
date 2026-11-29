@@ -1,58 +1,54 @@
-# Servicio externo de sensores ApiTech MK6 v1
+# Servicio API de sensores ApiTech MK6
 
-`sensor_api` es un servicio independiente de Django. Usa FastAPI, SQLAlchemy y una base propia (SQLite por defecto; PostgreSQL/MySQL mediante `SENSOR_API_DATABASE_URL`). Django nunca comparte su base de datos ni genera lecturas periódicas.
+`sensor_api` es un servicio FastAPI independiente de Django. Cada empresa tiene su propio registro en `companies`; la API impone unicidad de sensores por empresa y comprueba `X-Company-ID` en cada operación. Las bases de Django y FastAPI son independientes.
 
 ## Inicio local
 
-Desde la carpeta que contiene `manage.py`:
+Desde la carpeta que contiene `manage.py`, instala una vez:
 
 ```bat
-python -m venv .venv-api
-.venv-api\Scripts\activate
-pip install -r requirements-api.txt
-copy sensor_api\.env.example .env
-python -m sensor_api.create_company 2
-python -m sensor_api.app
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-api.txt
 ```
 
-En Linux/macOS sustituir `copy` por `cp`. El comando de empresa imprime el token una sola vez: guardarlo en un gestor de secretos y nunca subirlo al repositorio. La URL local es `http://127.0.0.1:8080`; para Django se usa esa URL con `SENSOR_API_ALLOW_LOCAL=true` únicamente en desarrollo. En un entorno remoto se publica mediante HTTPS.
-
-## Configurar Mockaroo y MockAPI.io
-
-La API integra ambos servicios cuando sus variables están completas. Mockaroo genera el valor mediante `POST https://api.mockaroo.com/api/generate.json`; el schema debe tener los campos `temperature`, `humidity` y `weight`. En MockAPI.io crea un proyecto con un recurso REST `readings` y las propiedades `reading_id`, `company_id`, `sensor_id`, `association_id`, `hive_id`, `type`, `value`, `unit`, `origin` y `measured_at`.
-
-Añade estos valores al entorno, sin subir claves al repositorio:
+Copia `.env.example` a `.env` solo si aún no tienes un `.env` configurado. No reemplaces un `.env` existente porque contiene la clave de Django y la configuración de base de datos. Para el servicio local, añade al `.env` raíz:
 
 ```dotenv
-MOCKAROO_API_KEY=<clave-privada>
-MOCKAROO_SCHEMA=<nombre-del-schema>
-MOCKAROO_URL=https://api.mockaroo.com/api/generate.json
-MOCKAPI_BASE_URL=https://<proyecto>.mockapi.io/api/v1
-MOCKAPI_READINGS_RESOURCE=readings
-MOCKAPI_TOKEN=
+SENSOR_API_BASE_URL=http://127.0.0.1:8080
+SENSOR_API_ALLOW_LOCAL=True
+SENSOR_API_PROVISIONING_KEY=<secreto-aleatorio-largo-1>
+SENSOR_API_TOKEN_SECRET=<secreto-aleatorio-largo-2>
+SENSOR_API_DATABASE_URL=sqlite:///./sensor_api.sqlite3
 ```
 
-Cuando están completas, cada ciclo obtiene el valor de Mockaroo y persiste la lectura en MockAPI.io. Si todavía están vacías, se usa un fallback local para poder probar la aplicación antes de crear las cuentas.
+Genera dos secretos aleatorios diferentes. FastAPI y Django leen el mismo `.env` raíz, por lo que ambos servicios comparten exactamente los valores de provisionamiento. Abre una segunda terminal:
 
-## Diseño
+```bat
+.venv\Scripts\activate
+python -m uvicorn sensor_api.app:app --host 127.0.0.1 --port 8080
+```
 
-- `companies` almacena el identificador de empresa y el hash SHA-256 del token; nunca el token en claro.
-- `sensors` impone unicidad por `(company_id, client_ref)` y `(company_id, sensor_code)`.
+Mantén esa terminal abierta y ejecuta Django en la primera. La documentación interactiva de la API queda en `http://127.0.0.1:8080/docs`. Para un despliegue remoto, publica FastAPI detrás de HTTPS y configura `SENSOR_API_BASE_URL` con la URL HTTPS. No habilites HTTP remoto.
+
+## Provisionamiento automático multiempresa
+
+Django llama a `POST /admin/companies/{company_id}` cuando necesita conectar una empresa. El endpoint exige `X-Provisioning-Key`; la API calcula una credencial exclusiva mediante HMAC-SHA256 con `SENSOR_API_TOKEN_SECRET` y guarda únicamente su hash. La misma credencial se deriva en Django. Así, una empresa nueva se registra automáticamente sin añadir variables por empresa ni reutilizar la identidad de otra. El endpoint es idempotente: si la empresa ya existe, sincroniza su credencial derivada.
+
+Las variables heredadas `SENSOR_API_URL_<id>` y `SENSOR_API_TOKEN_<id>` siguen siendo compatibles. Si se usa el provisionamiento automático, los dos secretos deben coincidir en Django y FastAPI. Mantén ambos secretos fuera del repositorio y no los muestres en páginas ni logs.
+
+## Aislamiento e identidad
+
+- `companies` almacena el ID empresarial y el hash del token, nunca el token en claro.
+- `sensors` impone unicidad por `(company_id, client_ref)` y `(company_id, sensor_code)`; el mismo código puede existir en empresas distintas.
 - `associations` conserva el historial de asignaciones; `ended_at` cierra una asociación sin reasignar lecturas antiguas.
-- `readings.id` es el orden de incorporación estable para cursores; `reading_id` es la identidad pública permanente.
-- `idempotency_keys` guarda huella, respuesta y código para repetir registro, activación o detención sin crear entidades/tareas duplicadas.
-- Un hilo supervisado por el ciclo de vida de FastAPI ejecuta un ciclo cada `SENSOR_API_GENERATOR_INTERVAL` segundos. Solo genera para sensores activos con asociación vigente y nunca reconstruye el pasado.
+- `readings` conserva las lecturas y un orden de incorporación estable para cursores.
+- `idempotency_keys` permite repetir operaciones sin duplicar sensores o comandos.
+- Cada operación de sensores exige `Authorization: Bearer ...` y `X-Company-ID`. La API verifica que el sensor solicitado pertenezca a esa empresa.
 
-## Contrato
+## Persistencia
 
-Implementa `POST /sensors`, `POST /sensors/{id}/activate`, `POST /sensors/{id}/deactivate` y `GET /readings`. Todas las operaciones exigen `Authorization: Bearer ...` y `X-Company-ID`. La documentación interactiva queda en `/docs` y el esquema OpenAPI en `/openapi.json`.
+La base SQLite de la API usa por defecto `sensor_api.sqlite3` junto al proyecto, con WAL y espera de bloqueo. Para hosting, define `SENSOR_API_DATABASE_URL` con una ruta absoluta dentro de un volumen persistente. Django usa `SQLITE_PATH` para su propia base. No coloques ninguna de las dos bases en directorios temporales ni borres los archivos al reiniciar. Antes de actualizar, ejecuta `python scripts/backup_sqlite.py`; conserva las copias fuera del directorio público.
 
-Para conectar Django:
+## Generación y proveedores
 
-```dotenv
-SENSOR_API_URL_2=http://127.0.0.1:8080
-SENSOR_API_TOKEN_2=<token-obtenido-privadamente>
-SENSOR_API_ALLOW_LOCAL=true
-```
-
-Luego ejecutar en el proyecto Django `python manage.py sincronizar_sensores` o `python manage.py sincronizar_sensores --continuo --intervalo 60`.
+El hilo de FastAPI genera lecturas para sensores activos con asociación vigente, cada `SENSOR_API_GENERATOR_INTERVAL` segundos. Mockaroo y MockAPI.io son proveedores opcionales; sus credenciales se configuran en variables de entorno. Sin proveedor se utiliza el generador local de demostración incluido en este servicio. Django no genera lecturas periódicas: consume las páginas de `/readings` y conserva el cursor de cada sensor.

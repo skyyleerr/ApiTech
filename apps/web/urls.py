@@ -44,6 +44,7 @@ urlpatterns = [
     path("app/sensores/", portal.sensores, name="sensores"),
     path("app/sensores/nuevo/", portal.sensor_form, name="sensor_nuevo"),
     path("app/sensores/<int:pk>/editar/", portal.sensor_form, name="sensor_editar"),
+    path("app/sensores/<int:pk>/eliminar/", portal.sensor_archivar, name="sensor_archivar"),
     path("app/sensores/<int:pk>/accion/", portal.sensor_accion, name="sensor_accion"),
     path("app/produccion/", portal.produccion, name="produccion"),
     path("app/produccion/nueva/", portal.produccion_nueva, name="produccion_nueva"),

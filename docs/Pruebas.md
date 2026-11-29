@@ -68,3 +68,10 @@ Para verificar manualmente la interfaz, carga los datos demo en una instalación
 - **No certificados en este ensayo:** pruebas de carga prolongadas, concurrencia masiva, disponibilidad productiva, accesibilidad exhaustiva, Safari/Firefox y ejecución nativa en Windows. Los RNF asociados siguen siendo objetivos que deben medirse en el entorno final.
 
 No se presenta el resultado de las 94 pruebas como garantía de ausencia de errores. Constituye evidencia concreta de los escenarios anteriores sobre la versión incluida en el ZIP.
+
+
+## Cambios multiempresa y persistencia incorporados en esta revisión
+
+Esta revisión añade provisionamiento automático de empresas en FastAPI, credencial derivada exclusiva por empresa, índice/archivo lógico de sensores, formulario de edición con identidad externa protegida, ruta de archivo de sensores, persistencia SQLite con WAL para la API y un script de copia consistente de ambas bases. Se agregó un caso automatizado para el provisionamiento.
+
+En el entorno de preparación de este ZIP no estaban instaladas las dependencias Django/FastAPI y no hubo acceso al servidor MySQL local del proyecto; por eso no se declara ejecutada la suite completa ni una prueba real de extremo a extremo en esta revisión. Se comprobó sintaxis de los archivos Python y la integridad SQLite del archivo de la API; la suite debe ejecutarse en el entorno del proyecto con `python manage.py check`, `python manage.py makemigrations --check --dry-run`, `python manage.py test tests` y `pytest sensor_api/tests`.

@@ -96,10 +96,15 @@ if DB_ENGINE == "mysql":
         }
     }
 else:
+    sqlite_path = Path(os.environ.get("SQLITE_PATH", BASE_DIR / "db.sqlite3"))
+    if not sqlite_path.is_absolute():
+        sqlite_path = BASE_DIR / sqlite_path
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": os.environ.get("SQLITE_PATH", BASE_DIR / "db.sqlite3"),
+            "NAME": str(sqlite_path),
+            "OPTIONS": {"timeout": 30},
+            "CONN_MAX_AGE": 60,
         }
     }
 
@@ -164,6 +169,8 @@ LOGGING = {
 # ── Integración sensores (provisional, ver docs/Contrato_API_Karen.md) ──
 SENSOR_API_BASE_URL = os.environ.get("SENSOR_API_BASE_URL", "")
 SENSOR_API_TOKEN = os.environ.get("SENSOR_API_TOKEN", "")
+SENSOR_API_PROVISIONING_KEY = os.environ.get("SENSOR_API_PROVISIONING_KEY", "")
+SENSOR_API_TOKEN_SECRET = os.environ.get("SENSOR_API_TOKEN_SECRET", "")
 
 DATABASES["legacy"] = {
     **DATABASES["default"],

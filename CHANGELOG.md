@@ -16,3 +16,11 @@
 
 Pendiente externo: servicio definitivo de Karen y prueba conjunta con su URL/token.
 No se incluye una pasarela de cobro bancario real ni se certifica despliegue productivo.
+
+## 29-11-2026 — Automatización del monitoreo
+
+- Las órdenes de activar/detener se transmiten a FastAPI después de confirmar el cambio local.
+- El arranque de FastAPI restaura sensores ACTIVE que conservan una asociación abierta.
+- Nuevo `Iniciar_Todo.bat`: prepara secretos locales multiempresa y abre FastAPI, Django y el sincronizador continuo.
+- El sincronizador importa lecturas cada 10 segundos; la generación local del simulador se configura a 5 segundos por defecto.
+- El script de preparación respalda `.env` antes de reemplazar valores de ejemplo y nunca incluye secretos en el ZIP.

@@ -24,5 +24,5 @@ tile.querySelector('.summary-value').textContent=r.valor===null?'—':Number(r.v
 tile.querySelector('.summary-count').textContent='Promedio de últimas lecturas recientes · '+r.muestras+' sensores';
 tile.querySelector('.summary-date').textContent=r.fecha?'Última lectura: '+new Date(r.fecha).toLocaleString('es-CO')+(r.muestras?'':' · Datos desactualizados'):'Sin lecturas recibidas';
 tile.querySelector('.summary-origin').textContent=r.origenes||'Sin origen registrado';});box.querySelectorAll('canvas').forEach(c=>plot(c,cached.filter(s=>s.tipo===c.dataset.tipo)));status.textContent='Consulta actualizada: '+new Date().toLocaleTimeString()+' · hasta 120 lecturas por sensor.'}catch(e){status.textContent='No se pudo actualizar la consulta. Se conservan los datos mostrados.'}}
- load();setInterval(load,30000);window.addEventListener('resize',()=>box.querySelectorAll('canvas').forEach(c=>plot(c,cached.filter(s=>s.tipo===c.dataset.tipo))));
+ load();if(box.dataset.monitoringActive==='true')setInterval(load,30000);window.addEventListener('resize',()=>box.querySelectorAll('canvas').forEach(c=>plot(c,cached.filter(s=>s.tipo===c.dataset.tipo))));
 });

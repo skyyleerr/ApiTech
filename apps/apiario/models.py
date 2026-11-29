@@ -79,6 +79,7 @@ class Sensor(models.Model):
     fabricante = models.CharField(max_length=100, blank=True)
     es_simulado = models.BooleanField(default=True)
     estado = models.CharField(max_length=20, default=ACTIVO)  # estado DESEADO
+    archivado = models.BooleanField(default=False, db_index=True)
     fecha_registro = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
     fecha_activacion = models.DateTimeField(null=True, blank=True)

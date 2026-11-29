@@ -74,7 +74,7 @@ def registrar_sensor(usuario, codigo, tipo, modelo="", fabricante="", es_simulad
     exigir(usuario, P.SENSORES_GESTIONAR, usuario.empresa_id)
     empresa = _empresa_bloqueada(usuario)
     _, max_sensores = limites(empresa)
-    if empresa.sensores.count() >= max_sensores:
+    if empresa.sensores.filter(archivado=False).count() >= max_sensores:
         raise ReglaNegocioError(
             f"Has alcanzado el límite de {max_sensores} sensores de tu plan."
         )
