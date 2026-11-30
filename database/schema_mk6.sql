@@ -1,6 +1,5 @@
 -- ApiTech MK6 · estructura completa y semillas. Generado desde migraciones Django.
 -- Probado con MariaDB 11.8.6. Destino: MySQL 8.0.16+ / MariaDB 10.5+.
--- IMPORTAR SOLO EN UNA BASE NUEVA Y VACIA. No modifica ni borra la base MK5.
 -- Incluye django_migrations: después de importar ejecutar python manage.py migrate.
 -- No contiene empresas, cuentas, contraseñas, tokens ni lecturas de clientes.
 SET NAMES utf8mb4;
